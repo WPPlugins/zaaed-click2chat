@@ -1,0 +1,50 @@
+/* Zaaed Click2Chat admin menu icon: clean square mark, perfectly centered, no distortion.
+   Loaded on every admin page so the sidebar icon renders correctly site-wide. */
+#adminmenu .toplevel_page_zaaed-wa-dashboard .wp-menu-name {
+    white-space: nowrap;
+}
+#adminmenu .toplevel_page_zaaed-wa-dashboard div.wp-menu-image {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 34px;
+    margin: 0;
+    padding: 0;
+    float: inline-start;
+    text-align: center;
+}
+.rtl #adminmenu .toplevel_page_zaaed-wa-dashboard div.wp-menu-image {
+    float: right;
+}
+#adminmenu .toplevel_page_zaaed-wa-dashboard .wp-menu-image img {
+    width: 20px;
+    height: 20px;
+    max-width: 20px;
+    max-height: 20px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    box-shadow: none;
+}
+#adminmenu .toplevel_page_zaaed-wa-dashboard.wp-menu-open .wp-menu-image img,
+#adminmenu .toplevel_page_zaaed-wa-dashboard:hover .wp-menu-image img {
+    background: transparent;
+}
+.wp-admin.folded #adminmenu .toplevel_page_zaaed-wa-dashboard div.wp-menu-image,
+.wp-admin.rtl.folded #adminmenu .toplevel_page_zaaed-wa-dashboard div.wp-menu-image {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 35px;
+    height: 30px;
+    margin: 0;
+    padding: 0;
+}
+.wp-admin.folded #adminmenu .toplevel_page_zaaed-wa-dashboard .wp-menu-image img,
+.wp-admin.rtl.folded #adminmenu .toplevel_page_zaaed-wa-dashboard .wp-menu-image img {
+    width: 20px;
+    height: 20px;
+    max-width: 20px;
+    max-height: 20px;
+}
