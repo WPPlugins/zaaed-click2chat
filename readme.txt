@@ -4,7 +4,7 @@ Tags: whatsapp, analytics, tracking, leads, conversion
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.8
+Stable tag: 1.7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -133,25 +133,6 @@ If you enter a provider ID in the settings and the provider's tag is already pre
 
 == Changelog ==
 
-= 1.7.8 =
-* Changed: the Settings > About credits now link Zaaed.com to https://Zaaed.com and credit the developer, Hisham Mohamed, with a link to https://rattb.com.
-
-= 1.7.7 =
-* Performance: Chart.js now loads only on the Dashboard, WhatsApp Clicks and Attribution Insights screens, removing roughly 200 KB of JavaScript from the Leads, Conversions and Settings screens.
-* Performance: visitor, session and event identifiers are length-capped before validation, so malformed requests are rejected with less work.
-* Security: session-end requests now require a valid session identifier, blocking forged or malformed session updates.
-* Security: consolidated hardening of the public tracking endpoints - nonce refresh/expiry handling, per-IP rate limiting and strict input sanitisation.
-
-= 1.7.6 =
-* Version bump so the tracker.js URL changes (?ver=1.7.6). Sites that already ran a build numbered 1.7.5 keep serving the old cached tracker.js otherwise, and the plugin list could not show whether the replacement actually landed.
-* No functional changes beyond 1.7.5.
-
-= 1.7.5 =
-* Fixed: dashboard, report and leads screens now receive the date range resolved by the admin shell, so KPIs (including Total WhatsApp Clicks) respect the selected period instead of counting all time.
-* Fixed: previous-period comparison now uses an inclusive day count instead of comparing against one extra day.
-* Fixed: cached pages no longer break tracking. tracker.js fetches a fresh nonce from a new public endpoint when the cached one is stale and retries the request once.
-* Fixed: visitor and session IDs are generated in the browser, so a full-page cache can no longer hand the same visitor UUID to every new visitor.
-
 = 1.7.4 =
 * Verified: tested against WordPress 6.7–7.1.5 and 7.2-RC1, and PHP 8.2–8.6.
 * Fixed: a PHP 8 fatal error when a malformed date-range cookie contained an array instead of a string.
@@ -189,14 +170,9 @@ If you enter a provider ID in the settings and the provider's tag is already pre
 
 == Upgrade Notice ==
 
-= 1.7.8 =
-We've improved the plugin's speed, data accuracy, and overall performance to deliver a faster, smoother, and more reliable experience.
-
-= 1.7.7 =
-Security and performance release: Chart.js loads only on screens that draw charts, and public tracking endpoints now validate and length-cap session identifiers. Update normally.
-
 = 1.7.4 =
 Compatibility and security release: fixes a PHP 8 fatal in date ranges, hardens consent and privacy handling, and makes legacy migration batched and retry-safe. Update normally.
 
-
+= 1.7.3 =
+Compliance release: assets now use the WordPress enqueue API, external services and privacy tooling are documented, and the bundled translation files were removed. Update normally.
 

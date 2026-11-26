@@ -35,11 +35,9 @@ class RT_WA_Analytics_Reports_Admin {
 		$total_sessions  = (int) $this->db->get_total_sessions( $date_from, $date_to );
 		$campaigns_count = (int) $this->db->get_top_campaigns_count( $date_from, $date_to );
 
-		// Inclusive day count, so "Jan 1 – Jan 7" compares against the 7 days
-		// immediately before Jan 1 (Dec 25 – Dec 31).
 		$range_days = max( 1, (int) round( ( strtotime( $date_to . ' 23:59:59' ) - strtotime( $date_from . ' 00:00:00' ) ) / DAY_IN_SECONDS ) );
 		$prev_to    = gmdate( 'Y-m-d', strtotime( $date_from . ' -1 day' ) );
-		$prev_from  = gmdate( 'Y-m-d', strtotime( $prev_to . ' -' . ( $range_days - 1 ) . ' days' ) );
+		$prev_from  = gmdate( 'Y-m-d', strtotime( $prev_to . ' -' . $range_days . ' days' ) );
 
 		$prev_filters  = array(
 			'date_from' => $prev_from,

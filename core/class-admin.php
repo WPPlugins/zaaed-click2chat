@@ -208,42 +208,10 @@ class RT_WA_Analytics_Admin {
 		// Note: no external font CDN. The admin stylesheet relies on system
 		// font stacks (WordPress.org guidelines disallow third-party CDNs).
 
-		// Chart.js is only needed on screens that render a chart. Keeping it off
-		// the Leads, Conversions and Settings screens removes ~200 KB of admin
-		// JavaScript from pages that never draw one.
-		$page_slug    = '';
-		$page_matches = array();
-		if ( preg_match( '/_page_(.+)$/', $hook, $page_matches ) ) {
-			$page_slug = $page_matches[1];
-		}
-		if ( 'toplevel_page_zaaed-wa-dashboard' === $hook ) {
-			$page_slug = 'zaaed-wa-dashboard';
-		}
-
-		$chart_screens = array(
-			'zaaed-wa-dashboard',
-			'zaaed-wa-signal',
-			'zaaed-wa-analytics-page',
-			'zaaed-click2chat',
-			'rt-wa-dashboard',
-			'rt-wa-signal',
-			'rt-wa-analytics-page',
-		);
-
-		if ( in_array( $page_slug, $chart_screens, true ) ) {
-			wp_enqueue_script(
-				'rt-wa-chart-js',
-				RT_WA_ANALYTICS_URL . 'assets/js/chart.umd.min.js',
-				array(),
-				'4.5.1',
-				true
-			);
-		}
-
 		wp_enqueue_script(
 			'rt-wa-analytics-admin',
 			RT_WA_ANALYTICS_URL . 'assets/js/admin.js',
-			array( 'jquery' ),
+			array( 'jquery', 'rt-wa-chart-js' ),
 			RT_WA_ANALYTICS_VERSION,
 			true
 		);
@@ -349,6 +317,14 @@ class RT_WA_Analytics_Admin {
 				'leadStatuses' => $this->get_lead_statuses_for_js(),
 			)
 		);
+
+		wp_enqueue_script(
+			'rt-wa-chart-js',
+			RT_WA_ANALYTICS_URL . 'assets/js/chart.umd.min.js',
+			array(),
+			'4.5.1',
+			true
+		);
 	}
 
 	/**
@@ -382,11 +358,6 @@ class RT_WA_Analytics_Admin {
 
 	private function render_shell() {
 		$this->resolve_date_range();
-
-		// Feature controllers are separate objects, so hand them the resolved
-		// range explicitly; otherwise their KPIs and tables ignore the filter.
-		$this->reports_admin->set_date_range( $this->date_from, $this->date_to, $this->has_explicit_range );
-		$this->leads_admin->set_date_range( $this->date_from, $this->date_to, $this->has_explicit_range );
 
 		$date_from     = $this->date_from;
 		$date_to       = $this->date_to;

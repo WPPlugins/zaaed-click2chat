@@ -613,11 +613,7 @@
 
 						<div style="padding:16px;background:var(--rt-surface-container-low);border-radius:12px;margin-bottom:16px;font-size:13px;line-height:1.8;">
 							<h4 style="margin:0 0 8px;font-size:15px;font-weight:600;"><?php esc_html_e( 'Credits', 'zaaed-click2chat' ); ?></h4>
-							<p style="margin:0;">&copy; <?php echo esc_html( date_i18n( 'Y' ) ); ?> <a href="https://Zaaed.com" target="_blank" rel="noopener" style="color:var(--rt-primary);text-decoration:none;">Zaaed.com</a></p>
-							<p style="margin:8px 0 0;">
-								<?php esc_html_e( 'Programming:', 'zaaed-click2chat' ); ?>
-								<a href="https://rattb.com" target="_blank" rel="noopener" style="color:var(--rt-primary);text-decoration:none;">Hisham Mohamed</a>
-							</p>
+							<p style="margin:0;">&copy; <?php echo esc_html( date_i18n( 'Y' ) ); ?> <a href="https://zaaed.com/" target="_blank" rel="noopener" style="color:var(--rt-primary);text-decoration:none;">Zaaed.com</a></p>
 							<p style="margin:8px 0 0;font-size:12px;color:var(--rt-secondary);">
 								<?php esc_html_e( 'Zaaed Click2Chat is licensed under the GNU General Public License v2 or later.', 'zaaed-click2chat' ); ?>
 							</p>
