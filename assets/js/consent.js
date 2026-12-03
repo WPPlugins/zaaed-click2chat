@@ -22,9 +22,25 @@
 			body: body,
 			credentials: 'same-origin'
 		})
-			.catch(function () {})
-			.then(function () {
-				banner.style.display = 'none';
+			.then(function (response) {
+				if (!response || !response.ok) {
+					return null;
+				}
+				return response.json().catch(function () {
+					return null;
+				});
+			})
+			.then(function (result) {
+				// Only hide the banner when WordPress confirms the choice was
+				// stored. A failed/blocked request or an invalid nonce must
+				// leave the banner visible so consent is not silently lost.
+				if (result && result.success === true) {
+					banner.style.display = 'none';
+				}
+			})
+			.catch(function () {
+				// Keep the banner visible on network errors; the visitor can
+				// retry instead of believing consent was recorded.
 			});
 	}
 

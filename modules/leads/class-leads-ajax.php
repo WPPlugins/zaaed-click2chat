@@ -113,7 +113,9 @@ class RT_WA_Analytics_Leads_Ajax {
 		$leads   = RT_WA_Analytics_Leads::instance();
 		$lead_id = isset( $_POST['lead_id'] ) ? absint( wp_unslash( $_POST['lead_id'] ) ) : 0;
 
-		$data = $leads->sanitize_lead_data( $_POST );
+		// $_POST is slashed by WordPress; unslash before sanitizing so names,
+		// notes and phone numbers are not stored with stray backslashes.
+		$data = $leads->sanitize_lead_data( wp_unslash( $_POST ) );
 		if ( empty( $data['status'] ) ) {
 			$data['status'] = $leads->get_default_status();
 		}

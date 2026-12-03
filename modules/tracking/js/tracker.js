@@ -4,8 +4,13 @@
     if (typeof rtWaTracker === 'undefined') return;
 
     var config = rtWaTracker;
-    var uuid = getCookie('rt_wa_visitor') || config.visitorUuid;
-    var sessionId = getCookie('rt_wa_session') || config.sessionId;
+    var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    var NONCE_TTL = 6 * 60 * 60 * 1000; // WordPress nonces stay valid for 12-24h.
+    var NONCE_STORAGE_KEY = 'rtwa_nonce';
+    var nonce = config.nonce || '';
+    var nonceRefreshedAt = 0;
+    var nonceRefreshing = false;
+    var nonceCallbacks = [];
     var sessionStarted = false;
     var sessionEnded = false;
     var lastTrackedWhatsApp = {};
@@ -16,10 +21,49 @@
     var REDIRECT_DELAY = typeof config.redirectDelay === 'number' ? config.redirectDelay : 250;
     var DEDUPE_WINDOW = 1000;
 
+    // Identity must be generated in the browser. On a page served from a full
+    // page cache the server-rendered IDs are identical for every visitor,
+    // which would merge all traffic into a single visitor and session.
+    var uuid = getStoredUuid('rt_wa_visitor');
+    var sessionId = getStoredUuid('rt_wa_session');
+
     var isNewVisitor = false;
-    if (!getCookie('rt_wa_visitor')) {
+    if (!getCookie('rt_wa_visitor') || !UUID_RE.test(getCookie('rt_wa_visitor'))) {
         setCookie('rt_wa_visitor', uuid, config.cookieLifetime);
         isNewVisitor = true;
+    }
+
+    function generateUuid() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            try {
+                return window.crypto.randomUUID();
+            } catch (err) {}
+        }
+
+        var bytes = new Uint8Array(16);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (var b = 0; b < 16; b++) {
+                bytes[b] = Math.floor(Math.random() * 256);
+            }
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+        var hex = [];
+        for (var i = 0; i < 16; i++) {
+            hex.push((bytes[i] + 0x100).toString(16).slice(1));
+        }
+
+        return hex.slice(0, 4).join('') + '-' + hex.slice(4, 6).join('') + '-' +
+            hex.slice(6, 8).join('') + '-' + hex.slice(8, 10).join('') + '-' +
+            hex.slice(10, 16).join('');
+    }
+
+    function getStoredUuid(cookieName) {
+        var value = getCookie(cookieName);
+        return value && UUID_RE.test(value) ? value : generateUuid();
     }
 
     function getCookie(name) {
@@ -30,7 +74,27 @@
     function setCookie(name, value, days) {
         var expires = new Date();
         expires.setTime(expires.getTime() + days * 24 * 60 * 60 * 1000);
-        document.cookie = name + '=' + value + ';path=/;expires=' + expires.toUTCString() + ';SameSite=Lax';
+        var secure = window.location.protocol === 'https:' ? ';Secure' : '';
+        document.cookie = name + '=' + value + ';path=/;expires=' + expires.toUTCString() + ';SameSite=Lax' + secure;
+    }
+
+    var LOG_REDACTED_KEYS = ['nonce', 'whatsapp_number', 'visitor_uuid', 'session_id', 'page_url', 'link_url', 'referrer'];
+
+    function debugLog() {
+        if (!config.debug) return;
+        var args = Array.prototype.slice.call(arguments);
+        args.forEach(function (value, index) {
+            if (value && typeof value === 'object' && !Array.isArray(value)) {
+                var safe = {};
+                Object.keys(value).forEach(function (key) {
+                    safe[key] = LOG_REDACTED_KEYS.indexOf(key) !== -1 ? '[redacted]' : value[key];
+                });
+                args[index] = safe;
+            } else if (typeof value === 'string') {
+                args[index] = value.replace(/([?&](?:phone|nonce|code|token)=)[^&#\s]+/gi, '$1[redacted]');
+            }
+        });
+        console.log.apply(console, ['[RT WA Tracker]'].concat(args));
     }
 
     function getDevice() {
@@ -85,7 +149,7 @@
     function buildPayload(action, data) {
         var payload = {
             action: action,
-            nonce: config.nonce,
+            nonce: nonce,
             visitor_uuid: uuid,
             session_id: sessionId,
             page_url: window.location.href,
@@ -118,19 +182,132 @@
         return parts.join('&');
     }
 
-    function sendRequest(action, data) {
+    function readStoredNonce() {
+        try {
+            var raw = window.sessionStorage ? window.sessionStorage.getItem(NONCE_STORAGE_KEY) : null;
+            if (!raw) return null;
+            var saved = JSON.parse(raw);
+            if (saved && saved.nonce && saved.ts && Date.now() - saved.ts < NONCE_TTL) {
+                return saved;
+            }
+        } catch (err) {}
+        return null;
+    }
+
+    function storeNonce(value) {
+        try {
+            if (window.sessionStorage) {
+                window.sessionStorage.setItem(NONCE_STORAGE_KEY, JSON.stringify({
+                    nonce: value,
+                    ts: Date.now()
+                }));
+            }
+        } catch (err) {}
+    }
+
+    /**
+     * Fetch a fresh tracker nonce from the server.
+     *
+     * Cached pages can serve a nonce that has already expired, which makes the
+     * server reject every tracking request with "Invalid nonce". The callback
+     * always runs (even when the refresh fails) so tracking is never blocked.
+     */
+    function refreshNonce(callback) {
+        if (callback) {
+            nonceCallbacks.push(callback);
+        }
+
+        if (nonceRefreshing) {
+            return;
+        }
+        nonceRefreshing = true;
+
+        var settled = false;
+        function finish() {
+            if (settled) return;
+            settled = true;
+            nonceRefreshing = false;
+
+            var callbacks = nonceCallbacks.slice();
+            nonceCallbacks = [];
+            callbacks.forEach(function(cb) {
+                try {
+                    cb();
+                } catch (err) {}
+            });
+        }
+
+        try {
+            var separator = config.ajaxUrl.indexOf('?') === -1 ? '?' : '&';
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', config.ajaxUrl + separator + 'rtwa_nonce_ts=' + Date.now(), true);
+            xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+            xhr.timeout = 4000;
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== 4) return;
+                try {
+                    var response = JSON.parse(xhr.responseText);
+                    if (response && response.success && response.data && response.data.nonce) {
+                        nonce = response.data.nonce;
+                        nonceRefreshedAt = Date.now();
+                        storeNonce(nonce);
+                        debugLog('Nonce refreshed');
+                    }
+                } catch (err) {
+                    debugLog('Nonce refresh failed', String(err));
+                }
+                finish();
+            };
+            xhr.ontimeout = finish;
+            xhr.onerror = finish;
+            xhr.send('action=rt_wa_get_tracker_nonce');
+        } catch (err) {
+            finish();
+        }
+    }
+
+    /**
+     * Reuse a nonce fetched earlier in this tab, refreshed at most every
+     * NONCE_TTL, and otherwise ask the server for a new one.
+     */
+    function ensureFreshNonce(callback) {
+        var stored = readStoredNonce();
+        if (stored) {
+            nonce = stored.nonce;
+            nonceRefreshedAt = stored.ts;
+            if (callback) callback();
+            return;
+        }
+        refreshNonce(callback);
+    }
+
+    function responseIndicatesStaleNonce(responseText) {
+        if (!responseText || responseText.indexOf('nonce') === -1) return false;
+        try {
+            var response = JSON.parse(responseText);
+            return !!(response && response.success === false);
+        } catch (err) {
+            return false;
+        }
+    }
+
+    function sendRequest(action, data, isRetry) {
         var payload = buildPayload(action, data);
 
-        if (config.debug) {
-            console.log('[RT WA Tracker]', action, payload);
-        }
+        debugLog(action, payload);
 
         var xhr = new XMLHttpRequest();
         xhr.open('POST', config.ajaxUrl, true);
         xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
         xhr.onreadystatechange = function() {
-            if (xhr.readyState === 4 && config.debug) {
-                console.log('[RT WA Tracker] Response', xhr.responseText);
+            if (xhr.readyState !== 4) return;
+
+            debugLog('Response', xhr.responseText);
+
+            if (!isRetry && responseIndicatesStaleNonce(xhr.responseText)) {
+                refreshNonce(function() {
+                    sendRequest(action, data, true);
+                });
             }
         };
 
@@ -331,9 +508,7 @@
                 var match = finalUrl.match(/[?&]phone=(\d+)/i) || finalUrl.match(/wa\.me\/(\d+)/i);
                 if (match) entry.number = match[1];
             }
-            if (config.debug) {
-                console.log('[RT WA Tracker] Redirect resolve', href, '->', finalUrl, 'isWhatsApp:', entry.isWhatsApp);
-            }
+            debugLog('Redirect resolve', href, '->', finalUrl, 'isWhatsApp:', entry.isWhatsApp);
             if (callback) callback(entry.isWhatsApp, entry.number);
         }
 
@@ -486,8 +661,7 @@
                 track: function(p) {
                     window.fbq('track', config.metaEventName || 'Lead', {
                         content_name: 'WhatsApp Click',
-                        content_category: 'WhatsApp',
-                        value: parseInt(p.whatsapp_number, 10) || 0
+                        content_category: 'WhatsApp'
                     });
                 }
             },
@@ -518,10 +692,7 @@
                     return !!config.snapchatPixelId && typeof window.snaptr === 'function';
                 },
                 track: function(p) {
-                    window.snaptr('track', 'LEAD', {
-                        price: parseInt(p.whatsapp_number, 10) || 0,
-                        currency: 'USD'
-                    });
+                    window.snaptr('track', 'LEAD', {});
                 }
             },
             {
@@ -530,10 +701,7 @@
                     return !!config.pinterestTagId && typeof window.pintrk === 'function';
                 },
                 track: function(p) {
-                    window.pintrk('track', 'lead', {
-                        value: parseInt(p.whatsapp_number, 10) || 0,
-                        currency: 'USD'
-                    });
+                    window.pintrk('track', 'lead', {});
                 }
             },
             {
@@ -575,9 +743,7 @@
                     return !!config.redditPixelId && typeof window.rdt === 'function';
                 },
                 track: function(p) {
-                    window.rdt('track', 'Lead', {
-                        conversionValue: parseInt(p.whatsapp_number, 10) || 0
-                    });
+                    window.rdt('track', 'Lead', {});
                 }
             },
             {
@@ -632,9 +798,7 @@
                     providers[i].track(payload);
                 }
             } catch (err) {
-                if (config.debug) {
-                    console.error('[RT WA Tracker] Provider ' + providers[i].name + ' failed', err);
-                }
+                debugLog('Provider ' + providers[i].name + ' failed', String(err));
             }
         }
     }
@@ -650,9 +814,7 @@
             link_text: (link.textContent || '').trim().slice(0, 120)
         };
 
-        if (config.debug) {
-            console.log('[RT WA Tracker] WhatsApp click', payload);
-        }
+        debugLog('WhatsApp click', payload);
 
         dispatchToProviders(payload);
         sendBeaconRequest('rt_wa_track_event', payload);
@@ -673,16 +835,14 @@
             link_text: (widget.textContent || '').trim().slice(0, 120)
         };
 
-        if (config.debug) {
-            console.log('[RT WA Tracker] WhatsApp widget click', payload);
-        }
+        debugLog('WhatsApp widget click', payload);
 
         dispatchToProviders(payload);
         sendBeaconRequest('rt_wa_track_event', payload);
     }
 
-    document.addEventListener('DOMContentLoaded', function() {
-        if (config.cookieLifetime && !getCookie('rt_wa_visitor')) {
+    function startTracking() {
+        if (config.cookieLifetime && (!getCookie('rt_wa_visitor') || !UUID_RE.test(getCookie('rt_wa_visitor')))) {
             setCookie('rt_wa_visitor', uuid, config.cookieLifetime);
         }
 
@@ -695,6 +855,20 @@
                 event_type: 'session_ping'
             });
         }, 30000);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function() {
+            ensureFreshNonce(startTracking);
+        });
+    } else {
+        ensureFreshNonce(startTracking);
+    }
+
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible' && Date.now() - nonceRefreshedAt > NONCE_TTL) {
+            refreshNonce();
+        }
     });
 
     document.addEventListener('click', function(e) {

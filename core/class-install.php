@@ -34,8 +34,13 @@ class RT_WA_Analytics_Install {
 	private static function run_migrations() {
 		self::create_tables();
 		self::set_default_options();
-		self::migrate_sensitive_data();
-		update_option( 'rt_wa_db_version', RT_WA_ANALYTICS_DB_VERSION );
+
+		// Only mark the schema/data version as current when the sensitive-data
+		// migration actually completed. Otherwise a failed encryption step
+		// would leave plaintext values in place with no further retry.
+		if ( self::migrate_sensitive_data() ) {
+			update_option( 'rt_wa_db_version', RT_WA_ANALYTICS_DB_VERSION );
+		}
 	}
 
 	public static function create_tables() {
@@ -294,7 +299,7 @@ class RT_WA_Analytics_Install {
 	public static function migrate_sensitive_data() {
 		$encryption = RT_WA_Analytics_Encryption::instance();
 		if ( ! $encryption->is_available() ) {
-			return;
+			return false;
 		}
 
 		global $wpdb;
@@ -305,13 +310,23 @@ class RT_WA_Analytics_Install {
 			$wpdb->prepare( 'SHOW COLUMNS FROM %i', $leads_table )
 		);
 		if ( ! in_array( 'phone_lookup', $leads_columns, true ) ) {
-			return;
+			return false;
 		}
 
-		self::migrate_leads_phones( $encryption );
-		self::migrate_event_phones( $encryption );
-		self::migrate_event_raw_data();
-		self::migrate_utm_link_numbers( $encryption );
+		if ( ! self::migrate_leads_phones( $encryption ) ) {
+			return false;
+		}
+		if ( ! self::migrate_event_phones( $encryption ) ) {
+			return false;
+		}
+		if ( ! self::migrate_event_raw_data() ) {
+			return false;
+		}
+		if ( ! self::migrate_utm_link_numbers( $encryption ) ) {
+			return false;
+		}
+
+		return true;
 	}
 
 	/**
@@ -342,7 +357,7 @@ class RT_WA_Analytics_Install {
 				if ( $row->phone !== null && $row->phone !== '' && ! $encryption->is_encrypted( $row->phone ) ) {
 					$cipher = $encryption->encrypt( $row->phone );
 					if ( $cipher === false ) {
-						return;
+						return false;
 					}
 					$update['phone']        = $cipher;
 					$update['phone_lookup'] = $encryption->lookup_token( $row->phone );
@@ -350,7 +365,7 @@ class RT_WA_Analytics_Install {
 				if ( $row->wa_phone !== null && $row->wa_phone !== '' && ! $encryption->is_encrypted( $row->wa_phone ) ) {
 					$cipher = $encryption->encrypt( $row->wa_phone );
 					if ( $cipher === false ) {
-						return;
+						return false;
 					}
 					$update['wa_phone']        = $cipher;
 					$update['wa_phone_lookup'] = $encryption->lookup_token( $row->wa_phone );
@@ -366,6 +381,7 @@ class RT_WA_Analytics_Install {
 		}
 
 		delete_option( 'rt_wa_mig_leads_offset' );
+		return true;
 	}
 
 	/**
@@ -397,7 +413,7 @@ class RT_WA_Analytics_Install {
 				}
 				$cipher = $encryption->encrypt( $row->whatsapp_number );
 				if ( $cipher === false ) {
-					return;
+					return false;
 				}
 				$wpdb->update( $events_table, array( 'whatsapp_number' => $cipher ), array( 'id' => $row->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
 				$processed = (int) $row->id;
@@ -407,6 +423,7 @@ class RT_WA_Analytics_Install {
 		}
 
 		delete_option( 'rt_wa_mig_events_offset' );
+		return true;
 	}
 
 	/**
@@ -416,24 +433,41 @@ class RT_WA_Analytics_Install {
 	private static function migrate_event_raw_data() {
 		global $wpdb;
 		$events_table = $wpdb->prefix . 'rt_wa_events';
+		$batch        = 100;
+		$processed    = (int) get_option( 'rt_wa_mig_raw_offset', 0 );
 
-		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->prepare(
-				'SELECT id, raw_data FROM %i WHERE raw_data IS NOT NULL AND raw_data LIKE %s',
-				$events_table,
-				'%number%'
-			)
-		);
-
-		foreach ( $rows as $row ) {
-			$decoded = json_decode( $row->raw_data, true );
-			if ( ! is_array( $decoded ) || ! array_key_exists( 'number', $decoded ) ) {
-				continue;
+		// Bounded batches with a persisted checkpoint: upgrades run on
+		// plugins_loaded, so an unbounded scan here can block any request on
+		// sites with a large events table.
+		while ( true ) {
+			$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->prepare(
+					'SELECT id, raw_data FROM %i WHERE id > %d AND raw_data IS NOT NULL AND raw_data LIKE %s ORDER BY id ASC LIMIT %d',
+					$events_table,
+					$processed,
+					'%number%',
+					$batch
+				)
+			);
+			if ( empty( $rows ) ) {
+				break;
 			}
-			unset( $decoded['number'] );
-			$value = empty( $decoded ) ? null : wp_json_encode( $decoded );
-			$wpdb->update( $events_table, array( 'raw_data' => $value ), array( 'id' => $row->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
+
+			foreach ( $rows as $row ) {
+				$decoded = json_decode( $row->raw_data, true );
+				if ( is_array( $decoded ) && array_key_exists( 'number', $decoded ) ) {
+					unset( $decoded['number'] );
+					$value = empty( $decoded ) ? null : wp_json_encode( $decoded );
+					$wpdb->update( $events_table, array( 'raw_data' => $value ), array( 'id' => $row->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
+				}
+				$processed = (int) $row->id;
+			}
+
+			update_option( 'rt_wa_mig_raw_offset', $processed );
 		}
+
+		delete_option( 'rt_wa_mig_raw_offset' );
+		return true;
 	}
 
 	/**
@@ -474,7 +508,7 @@ class RT_WA_Analytics_Install {
 				}
 				$cipher = $encryption->encrypt( $row->wa_number );
 				if ( $cipher === false ) {
-					return;
+					return false;
 				}
 				$wpdb->update( $utm_links_table, array( 'wa_number' => $cipher ), array( 'id' => $row->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
 				$processed = (int) $row->id;
@@ -484,5 +518,6 @@ class RT_WA_Analytics_Install {
 		}
 
 		delete_option( 'rt_wa_mig_utm_offset' );
+		return true;
 	}
 }

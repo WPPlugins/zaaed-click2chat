@@ -52,11 +52,16 @@ class RT_WA_Analytics_Leads {
 	}
 
 	public function is_valid_status( $status ) {
-		return array_key_exists( $status, $this->get_statuses() );
+		// Status arrives from AJAX/REST input and may be an array. PHP 8
+		// throws a TypeError for array keys, so validate the type first.
+		return ( is_string( $status ) || is_int( $status ) ) && array_key_exists( $status, $this->get_statuses() );
 	}
 
 	public function get_status_label( $status ) {
 		$statuses = $this->get_statuses();
+		if ( ! is_string( $status ) && ! is_int( $status ) ) {
+			return '';
+		}
 		return isset( $statuses[ $status ] ) ? $statuses[ $status ] : ucfirst( str_replace( '_', ' ', $status ) );
 	}
 

@@ -450,8 +450,8 @@
                 return { from: ym + '-01', to: monthEnd(ym) };
             }
             case 'year': {
-                var y = today.slice(0, 4);
-                return { from: y + '-01-01', to: y + '-12-31' };
+                var year = today.slice(0, 4);
+                return { from: year + '-01-01', to: year + '-12-31' };
             }
             case 'all':
                 return { from: minDate || '2019-01-01', to: today };
@@ -1093,7 +1093,7 @@
         $icon.html('<span class="dashicons dashicons-warning"></span>');
 
         $title.text(settings.title);
-        $message.html(settings.message);
+        $message.text(settings.message);
         $actions.empty();
 
         var $cancelBtn = $('<button type="button" class="rt-wa-btn rt-wa-btn-secondary">' + settings.cancelText + '</button>');

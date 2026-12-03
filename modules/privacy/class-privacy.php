@@ -99,7 +99,7 @@ class RT_WA_Analytics_Privacy {
 		$content .= '<h3>' . esc_html__( 'Cookies', 'zaaed-click2chat' ) . '</h3>';
 		$content .= '<p>' . esc_html__( 'The plugin uses the following first-party cookies: rt_wa_visitor (random visitor identifier), rt_wa_session (random session identifier) and, when the consent banner is enabled, rt_wa_consent (the visitor’s consent choice). These cookies contain no personal information beyond the random identifiers and the consent value.', 'zaaed-click2chat' ) . '</p>';
 		$content .= '<h3>' . esc_html__( 'Retention and deletion', 'zaaed-click2chat' ) . '</h3>';
-		$content .= '<p>' . esc_html__( 'Analytics data is kept for the retention period configured in the plugin settings and is then removed automatically. Visitors can request an export or erasure of their data through the site’s privacy tools; the plugin registers a personal data exporter and eraser for this purpose.', 'zaaed-click2chat' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'Analytics data is kept for the retention period configured in the plugin settings. Cleanup is run manually from the plugin’s Settings screen using the “Clean Up” button; it is not scheduled automatically. Visitors can request an export or erasure of their data through the site’s privacy tools; the plugin registers a personal data exporter and eraser for this purpose.', 'zaaed-click2chat' ) . '</p>';
 		$content .= '<h3>' . esc_html__( 'Third-party services', 'zaaed-click2chat' ) . '</h3>';
 		$content .= '<p>' . esc_html__( 'If you enable the optional Google Tag Manager integration, the GTM container is loaded from Google and WhatsApp click events are sent to it. If other marketing tags are already present on the site, the plugin can forward WhatsApp click events to them. No data is sent to these services unless the corresponding integration is configured (and, when the consent banner is enabled, the visitor has accepted).', 'zaaed-click2chat' ) . '</p>';
 
@@ -114,16 +114,28 @@ class RT_WA_Analytics_Privacy {
 		$visitors_table = $wpdb->prefix . 'rt_wa_visitors';
 		$events_table   = $wpdb->prefix . 'rt_wa_events';
 
-		$visitors = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// Match by legacy raw_data AND by leads identified by the same email,
+		// so a visitor linked only through a lead is still exported.
+		$uuids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE uuid IN (
-                    SELECT DISTINCT visitor_uuid FROM %i WHERE raw_data LIKE %s
-                )',
-				$visitors_table,
+				'SELECT DISTINCT visitor_uuid FROM %i WHERE raw_data LIKE %s',
 				$events_table,
 				'%' . $wpdb->esc_like( $email ) . '%'
 			)
 		);
+		$lead_uuids = wp_list_pluck( RT_WA_Analytics_Leads::instance()->get_leads_by_identity( $email ), 'visitor_uuid' );
+		$uuids      = array_values( array_unique( array_filter( array_merge( (array) $uuids, (array) $lead_uuids ) ) ) );
+
+		$visitors = array();
+		if ( ! empty( $uuids ) ) {
+			$placeholders = implode( ', ', array_fill( 0, count( $uuids ), '%s' ) );
+			$visitors     = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->prepare(
+					"SELECT * FROM %i WHERE uuid IN ( $placeholders )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders only
+					array_merge( array( $visitors_table ), $uuids )
+				)
+			);
+		}
 
 		$data = array();
 		foreach ( $visitors as $visitor ) {
@@ -185,8 +197,13 @@ class RT_WA_Analytics_Privacy {
 			)
 		);
 
-		$db            = RT_WA_Analytics_DB::instance();
+		// Also include visitors linked to leads matched by email/phone/name,
+		// otherwise their sessions and events would survive an erasure request.
 		$leads         = RT_WA_Analytics_Leads::instance();
+		$lead_uuids    = wp_list_pluck( $leads->get_leads_by_identity( $email ), 'visitor_uuid' );
+		$visitor_uuids = array_values( array_unique( array_filter( array_merge( (array) $visitor_uuids, (array) $lead_uuids ) ) ) );
+
+		$db            = RT_WA_Analytics_DB::instance();
 		$items_removed = 0;
 
 		foreach ( $visitor_uuids as $uuid ) {

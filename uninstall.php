@@ -72,6 +72,7 @@ $rt_wa_uninstall_options = array(
 	'rt_wa_caps_registered',
 	'rt_wa_mig_leads_offset',
 	'rt_wa_mig_events_offset',
+	'rt_wa_mig_raw_offset',
 	'rt_wa_mig_utm_offset',
 );
 

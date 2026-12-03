@@ -1,10 +1,10 @@
 === Zaaed Click2Chat ===
-Contributors: zaaed
+Contributors: zaaed LLC
 Tags: whatsapp, analytics, tracking, leads, conversion
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.3
+Stable tag: 1.7.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -130,4 +130,73 @@ If you enter a provider ID in the settings and the provider's tag is already pre
 * Yandex Metrika — Service terms: https://yandex.com/legal/rules/ ; Privacy policy: https://yandex.com/legal/confidential/en/
 * HubSpot — Service terms: https://legal.hubspot.com/terms-of-service ; Privacy policy: https://legal.hubspot.com/privacy-policy
 * Hotjar — Service terms: https://www.hotjar.com/legal/terms-of-service/ ; Privacy policy: https://www.hotjar.com/legal/privacy/privacy-policy/
+
+== Changelog ==
+
+= 1.7.8 =
+* Changed: the Settings > About credits now link Zaaed.com to https://Zaaed.com and credit the developer, Hisham Mohamed, with a link to https://rattb.com.
+
+= 1.7.7 =
+* Performance: Chart.js now loads only on the Dashboard, WhatsApp Clicks and Attribution Insights screens, removing roughly 200 KB of JavaScript from the Leads, Conversions and Settings screens.
+* Performance: visitor, session and event identifiers are length-capped before validation, so malformed requests are rejected with less work.
+* Security: session-end requests now require a valid session identifier, blocking forged or malformed session updates.
+* Security: consolidated hardening of the public tracking endpoints - nonce refresh/expiry handling, per-IP rate limiting and strict input sanitisation.
+
+= 1.7.6 =
+* Version bump so the tracker.js URL changes (?ver=1.7.6). Sites that already ran a build numbered 1.7.5 keep serving the old cached tracker.js otherwise, and the plugin list could not show whether the replacement actually landed.
+* No functional changes beyond 1.7.5.
+
+= 1.7.5 =
+* Fixed: dashboard, report and leads screens now receive the date range resolved by the admin shell, so KPIs (including Total WhatsApp Clicks) respect the selected period instead of counting all time.
+* Fixed: previous-period comparison now uses an inclusive day count instead of comparing against one extra day.
+* Fixed: cached pages no longer break tracking. tracker.js fetches a fresh nonce from a new public endpoint when the cached one is stale and retries the request once.
+* Fixed: visitor and session IDs are generated in the browser, so a full-page cache can no longer hand the same visitor UUID to every new visitor.
+
+= 1.7.4 =
+* Verified: tested against WordPress 6.7–7.1.5 and 7.2-RC1, and PHP 8.2–8.6.
+* Fixed: a PHP 8 fatal error when a malformed date-range cookie contained an array instead of a string.
+* Fixed: the consent banner is no longer hidden when the consent request fails.
+* Fixed: a generic Chart.js asset handle that could collide with other plugins.
+* Fixed: lead status helpers no longer fail on non-string input.
+* Fixed: slashed AJAX input is now unslashed before sanitisation.
+* Fixed: the legacy raw-data migration is batched and only advances the database version on success.
+* Fixed: privacy export and erasure now include visitors linked to leads.
+* Fixed: tracking cookies set the Secure flag on HTTPS and debug logs no longer expose phone numbers.
+* Fixed: removed false conversion values sent to advertising forwarders.
+* Fixed: admin confirmation dialogs use text instead of HTML.
+* Fixed: uninstall now removes the migration checkpoint option.
+* Compliance: added the bundled Chart.js and @kurkle/color MIT licence notices.
+
+= 1.7.3 =
+* Compliance: replaced all raw inline script/style output with the WordPress enqueue API.
+* Compliance: documented every external service and added the plugin's data-collection details to the WordPress privacy policy guide.
+* Compliance: removed the bundled Arabic translation files; translations are now handled through WordPress.org language packs.
+* Security: added an explicit capability check to the settings screen and restricted CSV export to supported export types.
+* Fixed: Google Tag Manager container IDs are validated before use, and the noscript fallback now works with themes that do not call `wp_body_open()`.
+* Changed: removed disabled placeholder buttons from the settings screen.
+
+= 1.7.2 =
+* Feature: API keys now support `read` and `write` permission levels; write methods (POST/PUT/PATCH/DELETE) require a key with write permission.
+* Feature: API key creation form lets you choose Read Only or Read & Write permissions.
+* Changed: Plugin URI header now points to the product page.
+* Docs: changelog and upgrade notices maintained.
+
+= 1.7.1 =
+* Architecture: codebase restructured into feature modules (`core/`, `modules/tracking`, `modules/leads`, `modules/reports`, `modules/settings`, `modules/shared`, `modules/privacy`, `modules/demo`) with unified `assets/`.
+* Architecture: monolithic admin and AJAX classes split into per-feature controllers (reports, leads, settings, tracking) with shared date-range and helper traits.
+* Compliance: full WordPress Coding Standards pass — inline `$wpdb->prepare()` on every query, strict comparisons in data-layer guards, `wp_json_encode()`, GMT-safe timestamps, deferred tracker script loading.
+* Verified: official Plugin Check passes with zero errors; all AJAX endpoints, hooks, nonces, capabilities and identifiers identical to 1.7.0.
+
+== Upgrade Notice ==
+
+= 1.7.8 =
+We've improved the plugin's speed, data accuracy, and overall performance to deliver a faster, smoother, and more reliable experience.
+
+= 1.7.7 =
+Security and performance release: Chart.js loads only on screens that draw charts, and public tracking endpoints now validate and length-cap session identifiers. Update normally.
+
+= 1.7.4 =
+Compatibility and security release: fixes a PHP 8 fatal in date ranges, hardens consent and privacy handling, and makes legacy migration batched and retry-safe. Update normally.
+
+
 
