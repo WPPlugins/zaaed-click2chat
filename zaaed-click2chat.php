@@ -3,7 +3,7 @@
  * Plugin Name: Zaaed Click2Chat
  * Plugin URI: https://zaaed.com/click2chat/
  * Description: WhatsApp click tracking & lead pipeline for WordPress. Track WhatsApp clicks, visitors, sessions, UTM campaigns, and manage leads with a built-in CRM.
- * Version: 1.7.4
+ * Version: 1.7.8
  * Author: Zaaed
  * Author URI: https://zaaed.com/
  * Text Domain: zaaed-click2chat
@@ -42,7 +42,7 @@ function rt_wa_legacy_conflict_notice() {
 	);
 }
 
-define( 'RT_WA_ANALYTICS_VERSION', '1.7.4' );
+define( 'RT_WA_ANALYTICS_VERSION', '1.7.8' );
 // DB schema unchanged by the rebrand; keeping 1.6.0 avoids re-running
 // idempotent upgrade routines on existing installs.
 define( 'RT_WA_ANALYTICS_DB_VERSION', '1.6.0' );

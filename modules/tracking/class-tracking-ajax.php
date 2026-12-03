@@ -30,6 +30,38 @@ class RT_WA_Analytics_Tracking_Ajax {
 
 		add_action( 'wp_ajax_rt_wa_end_session', array( $this, 'handle_end_session' ) );
 		add_action( 'wp_ajax_nopriv_rt_wa_end_session', array( $this, 'handle_end_session' ) );
+
+		add_action( 'wp_ajax_rt_wa_get_tracker_nonce', array( $this, 'handle_get_tracker_nonce' ) );
+		add_action( 'wp_ajax_nopriv_rt_wa_get_tracker_nonce', array( $this, 'handle_get_tracker_nonce' ) );
+	}
+
+	/**
+	 * Return a fresh tracker nonce.
+	 *
+	 * Pages served from a full-page cache keep a nonce that eventually expires,
+	 * which makes every tracking request fail with "Invalid nonce". tracker.js
+	 * calls this endpoint on load (at most once every few hours) to replace the
+	 * cached value with a valid one. It is public because it only issues the
+	 * same nonce every page already exposes to anonymous visitors.
+	 */
+	public function handle_get_tracker_nonce() {
+		$ip = RT_WA_Analytics_DB::get_client_ip();
+		if ( empty( $ip ) ) {
+			$ip = 'unknown';
+		}
+
+		if ( RT_WA_Analytics_DB::rate_limit_hit( 'rt_wa_nonce_' . md5( $ip ), 120 ) ) {
+			wp_send_json_error( array( 'message' => __( 'Rate limit exceeded', 'zaaed-click2chat' ) ), 429 );
+		}
+
+		nocache_headers();
+
+		wp_send_json_success(
+			array(
+				'nonce'   => wp_create_nonce( 'rt_wa_tracker_nonce' ),
+				'expires' => time() + ( 12 * HOUR_IN_SECONDS ),
+			)
+		);
 	}
 
 	private function check_tracking_rate_limit() {
@@ -49,7 +81,7 @@ class RT_WA_Analytics_Tracking_Ajax {
 		$this->check_tracking_rate_limit();
 
 		$event_type      = isset( $_POST['event_type'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['event_type'] ) ), 50 ) : '';
-		$visitor_uuid    = isset( $_POST['visitor_uuid'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_uuid'] ) ) : '';
+		$visitor_uuid    = isset( $_POST['visitor_uuid'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['visitor_uuid'] ) ), 64 ) : '';
 		$session_id      = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
 		$page_url        = isset( $_POST['page_url'] ) ? $this->limit_str( esc_url_raw( wp_unslash( $_POST['page_url'] ) ), 500 ) : '';
 		$whatsapp_number = isset( $_POST['whatsapp_number'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['whatsapp_number'] ) ), 50 ) : '';
@@ -191,8 +223,8 @@ class RT_WA_Analytics_Tracking_Ajax {
 		}
 		$this->check_tracking_rate_limit();
 
-		$visitor_uuid = isset( $_POST['visitor_uuid'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_uuid'] ) ) : '';
-		$session_id   = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
+		$visitor_uuid = isset( $_POST['visitor_uuid'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['visitor_uuid'] ) ), 64 ) : '';
+		$session_id   = isset( $_POST['session_id'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['session_id'] ) ), 64 ) : '';
 		$page_url     = isset( $_POST['page_url'] ) ? $this->limit_str( esc_url_raw( wp_unslash( $_POST['page_url'] ) ), 500 ) : '';
 		$page_title   = isset( $_POST['page_title'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['page_title'] ) ), 500 ) : '';
 
@@ -240,8 +272,8 @@ class RT_WA_Analytics_Tracking_Ajax {
 		}
 		$this->check_tracking_rate_limit();
 
-		$session_id   = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
-		$visitor_uuid = isset( $_POST['visitor_uuid'] ) ? sanitize_text_field( wp_unslash( $_POST['visitor_uuid'] ) ) : '';
+		$session_id   = isset( $_POST['session_id'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['session_id'] ) ), 64 ) : '';
+		$visitor_uuid = isset( $_POST['visitor_uuid'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['visitor_uuid'] ) ), 64 ) : '';
 		$landing_page = isset( $_POST['landing_page'] ) ? $this->limit_str( esc_url_raw( wp_unslash( $_POST['landing_page'] ) ), 500 ) : '';
 		$referrer     = isset( $_POST['referrer'] ) ? $this->limit_str( esc_url_raw( wp_unslash( $_POST['referrer'] ) ), 500 ) : '';
 
@@ -328,8 +360,12 @@ class RT_WA_Analytics_Tracking_Ajax {
 		}
 		$this->check_tracking_rate_limit();
 
-		$session_id = isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '';
+		$session_id = isset( $_POST['session_id'] ) ? $this->limit_str( sanitize_text_field( wp_unslash( $_POST['session_id'] ) ), 64 ) : '';
 		$end_time   = current_time( 'mysql' );
+
+		if ( ! $this->is_valid_session_id( $session_id ) ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid session', 'zaaed-click2chat' ) ) );
+		}
 
 		$session = $this->db->get_session( $session_id );
 		if ( $session ) {
